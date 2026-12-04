@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
 import { AUTH_STORAGE_KEY, OPENED_IN_ADMIN_AREA, isAdminArea, supabase } from "../lib/supabase";
@@ -33,6 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const userIdRef = useRef<string | null | undefined>(undefined);
   const location = useLocation();
+  const navigate = useNavigate();
 
   // A tab is bound to the area it opened in (shop or admin console), because each has its own login.
   // If in-app navigation crosses into the other area, reload so the right login is used.
@@ -53,6 +54,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const switched = userIdRef.current !== undefined && userIdRef.current !== newId;
       userIdRef.current = newId;
       setSession(s);
+      if (event === "PASSWORD_RECOVERY") {
+        navigate("/reset-password", { replace: true });
+      }
       if (switched || event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") {
         // defer: never await Supabase calls inside this callback
         setTimeout(() => {
