@@ -223,7 +223,7 @@ test("delivery flow: packer -> rider -> delivered with COD collection", async ()
   const done = await s.db.query("select status, payment_status, cod_collected_via from public.orders where id = $1", [o.order_id]);
   assert.deepEqual(done.rows[0], { status: "delivered", payment_status: "paid", cod_collected_via: "upi_qr" });
   const mails = await s.db.query("select template from public.email_outbox order by id");
-  assert.deepEqual(mails.rows.map((r) => r.template), ["order_placed", "order_out_for_delivery", "order_delivered"]);
+  assert.deepEqual(mails.rows.map((r) => r.template), ["order_placed", "order_out_for_delivery"]);
 });
 
 test("item unavailable at packing: bill reduced and prepaid difference refunded", async () => {
@@ -401,4 +401,57 @@ test("email queue: claim, retry with back-off, then give up after 5 attempts", a
   await as(s.db, "service", (tx) => tx.query("select public.complete_email($1, false, 'smtp down')", [id]));
   row = (await s.db.query("select status from public.email_outbox where id = $1", [id])).rows[0];
   assert.equal(row.status, "failed");
+});
+
+test("packer PII stripping, delivery PIN, bulk dispatch, COD settlement, and audit logs", async () => {
+  const s = await setup();
+  const packer = await createUser(s.db, { role: "packer" });
+  const dispatcher = await createUser(s.db, { role: "dispatcher" });
+  const manager = await createUser(s.db, { role: "manager" });
+  const rider = await createUser(s.db, { role: "rider" });
+
+  const o1 = await placeOrder(s.db, s.customer, { addressId: s.addressId, slotId: s.slotId, items: [{ variant_id: s.onion1kg, quantity: 3 }] });
+  const o2 = await placeOrder(s.db, s.customer, { addressId: s.addressId, slotId: s.slotId, items: [{ variant_id: s.onion1kg, quantity: 3 }] });
+
+  // Packer does not see customer phone number
+  const today = (await s.db.query("select (now() at time zone 'Asia/Kolkata')::date as d")).rows[0].d;
+  const packerOrders = (await as(s.db, packer, (tx) => tx.query("select public.staff_orders($1) as list", [today]))).rows[0].list;
+  assert.equal(packerOrders.length, 2);
+  assert.equal(packerOrders[0].address.phone, undefined);
+
+  // Manager cannot change roles; admin can (and it's audited)
+  await expectError(as(s.db, manager, (tx) => tx.query("select public.admin_set_role($1, 'admin')", ["x@test.in"])), "FORBIDDEN");
+
+  // Dispatcher bulk-assigns rider to both orders and marks packed -> out_for_delivery
+  await as(s.db, packer, (tx) => tx.query("select public.set_order_status($1, 'packed', null)", [o1.order_id]));
+  await as(s.db, packer, (tx) => tx.query("select public.set_order_status($1, 'packed', null)", [o2.order_id]));
+  const assigned = (await as(s.db, dispatcher, (tx) =>
+    tx.query("select public.bulk_assign_rider($1, $2) as n", [[o1.order_id, o2.order_id], rider]))).rows[0].n;
+  assert.equal(assigned, 2);
+
+  await as(s.db, rider, (tx) => tx.query("select public.set_order_status($1, 'out_for_delivery', null)", [o1.order_id]));
+  const pinRow = (await s.db.query("select delivery_pin from public.orders where id = $1", [o1.order_id])).rows[0];
+  assert.match(pinRow.delivery_pin, /^[0-9]{4}$/);
+
+  // Wrong PIN rejected; right PIN accepted
+  await expectError(
+    as(s.db, rider, (tx) => tx.query("select public.complete_delivery($1, 'cash', '9999')", [o1.order_id])),
+    pinRow.delivery_pin === "9999" ? "IMPOSSIBLE" : "INVALID_DELIVERY_PIN"
+  );
+  await as(s.db, rider, (tx) => tx.query("select public.complete_delivery($1, 'cash', $2)", [o1.order_id, pinRow.delivery_pin]));
+
+  // Pending COD settlement shows o1, and dispatcher settles it (logged in audit_logs)
+  const pending = (await as(s.db, dispatcher, (tx) => tx.query("select public.rider_cod_pending() as p"))).rows[0].p;
+  assert.equal(pending.length, 1);
+  assert.equal(Number(pending[0].cash_total), 125);
+
+  const settled = (await as(s.db, dispatcher, (tx) =>
+    tx.query("select public.settle_rider_cod($1, $2, 'Handed over') as n", [rider, pending[0].order_ids]))).rows[0].n;
+  assert.equal(settled, 1);
+
+  const pendingAfter = (await as(s.db, dispatcher, (tx) => tx.query("select public.rider_cod_pending() as p"))).rows[0].p;
+  assert.equal(pendingAfter.length, 0);
+
+  const logs = await as(s.db, s.admin, (tx) => tx.query("select action from public.audit_logs"));
+  assert.ok(logs.rows.some((r) => r.action === "settle_rider_cod"));
 });

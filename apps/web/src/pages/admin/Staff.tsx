@@ -12,7 +12,9 @@ type StaffRole = Exclude<Role, "customer">;
 
 const ROLES: { value: StaffRole; label: string; does: string }[] = [
   { value: "rider", label: "Rider", does: "Sees their deliveries on the Rider screen, marks them delivered, collects cash." },
-  { value: "packer", label: "Packer", does: "Sees orders and stock in the console, packs orders. Can't change prices or settings." },
+  { value: "packer", label: "Packer", does: "Sees orders and stock in the console, packs orders. Can't see customer phones or prices." },
+  { value: "dispatcher", label: "Dispatcher", does: "Assigns riders in bulk, tracks dispatches, and settles rider COD cash." },
+  { value: "manager", label: "Manager", does: "Runs daily operations: orders, stock, prices, slots, and refunds. Can't change store settings or staff." },
   { value: "admin", label: "Admin", does: "Full access: products, prices, slots, settings and staff." },
 ];
 

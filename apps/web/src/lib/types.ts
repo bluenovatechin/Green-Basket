@@ -1,4 +1,4 @@
-export type Role = "customer" | "admin" | "packer" | "rider";
+export type Role = "customer" | "admin" | "manager" | "dispatcher" | "packer" | "rider";
 export type StockUnit = "g" | "ml" | "piece" | "bunch" | "pack";
 export type OrderStatus =
   | "pending_payment" | "placed" | "confirmed" | "packed"

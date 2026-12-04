@@ -19,13 +19,35 @@ export default function RiderHome() {
     { title: "Being packed", hint: "Not ready yet", items: list.filter((o) => o.status === "placed" || o.status === "confirmed") },
   ];
 
+  const routeItems = [...groups[0].items, ...groups[1].items];
+  const fullRouteUrl = routeItems.length >= 2
+    ? (() => {
+        const fmt = (o: RiderOrder) => encodeURIComponent(`${o.address.line1} ${o.address.line2 ?? ""} ${o.address.city} ${o.address.pincode}`);
+        const dest = fmt(routeItems[routeItems.length - 1]);
+        const waypoints = routeItems.slice(0, -1).slice(0, 9).map(fmt).join("|");
+        return `https://www.google.com/maps/dir/?api=1&destination=${dest}&waypoints=${waypoints}`;
+      })()
+    : null;
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="display text-2xl">Hi{profile?.full_name ? ` ${profile.full_name.split(" ")[0]}` : ""}, your deliveries</h1>
-        <p className="mt-1 text-sm text-ink-muted">
-          {list.length ? `${list.length} assigned to you · refreshes automatically` : "New deliveries appear here automatically."}
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="display text-2xl">Hi{profile?.full_name ? ` ${profile.full_name.split(" ")[0]}` : ""}, your deliveries</h1>
+          <p className="mt-1 text-sm text-ink-muted">
+            {list.length ? `${list.length} assigned to you · refreshes automatically` : "New deliveries appear here automatically."}
+          </p>
+        </div>
+        {fullRouteUrl && (
+          <a
+            href={fullRouteUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-10 items-center gap-2 rounded-md bg-brand px-3.5 text-sm font-semibold text-white hover:bg-brand-dark"
+          >
+            <Icon name="pin" size={16} /> Open full route ({routeItems.length})
+          </a>
+        )}
       </div>
 
       {orders.error && <ErrorText>{friendlyError(orders.error)}</ErrorText>}

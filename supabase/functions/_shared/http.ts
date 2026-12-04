@@ -15,6 +15,26 @@ export function env(name: string): string {
 // Any website may call these functions from a browser. That is safe: no cookies are used, every call must carry the
 // user's login token (or the cron secret / PhonePe signature), and that is what's checked. Allowing every origin lets
 // localhost, the GitHub Pages demo and the real domain all work. APP_URL is only used for links in emails/redirects.
+export function corsHeadersFor(req?: Request): Record<string, string> {
+  const appUrl = Deno.env.get("APP_URL")?.replace(/\/+$/, "");
+  const extra = (Deno.env.get("ALLOWED_ORIGINS") ?? "").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
+  const allowed = new Set([
+    ...(appUrl ? [appUrl] : []),
+    ...extra,
+    "http://localhost:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:5173",
+  ]);
+  const origin = req?.headers.get("Origin")?.replace(/\/+$/, "") ?? "";
+  const allowOrigin = !appUrl && extra.length === 0 ? "*" : allowed.has(origin) ? origin : (appUrl ?? "null");
+  return {
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    Vary: "Origin",
+  };
+}
+
 export const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -22,21 +42,21 @@ export const corsHeaders: Record<string, string> = {
   Vary: "Origin",
 };
 
-export function json(data: unknown, status = 200): Response {
+export function json(data: unknown, status = 200, req?: Request): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { ...(req ? corsHeadersFor(req) : corsHeaders), "Content-Type": "application/json" },
   });
 }
 
-export function preflight(): Response {
-  return new Response("ok", { headers: corsHeaders });
+export function preflight(req?: Request): Response {
+  return new Response("ok", { headers: req ? corsHeadersFor(req) : corsHeaders });
 }
 
-export function handleError(e: unknown): Response {
-  if (e instanceof HttpError) return json({ error: e.message }, e.status);
+export function handleError(e: unknown, req?: Request): Response {
+  if (e instanceof HttpError) return json({ error: e.message }, e.status, req);
   console.error(e);
-  return json({ error: "INTERNAL_ERROR" }, 500);
+  return json({ error: "INTERNAL_ERROR" }, 500, req);
 }
 
 /** Constant-time string comparison for secrets. */

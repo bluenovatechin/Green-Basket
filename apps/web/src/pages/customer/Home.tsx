@@ -14,6 +14,25 @@ import ProductCard from "../../components/ProductCard";
 import Icon, { type IconName } from "../../components/Icon";
 import { Empty, FullPageSpinner } from "../../components/ui";
 
+const SEARCH_SYNONYMS: Record<string, string[]> = {
+  tamatar: ["tomato"], tomato: ["tamatar"],
+  aloo: ["potato"], potato: ["aloo"],
+  pyaz: ["onion", "kanda"], kanda: ["onion", "pyaz"], onion: ["pyaz", "kanda"],
+  bhindi: ["okra", "ladyfinger"], okra: ["bhindi"],
+  palak: ["spinach"], spinach: ["palak"],
+  dhaniya: ["coriander", "cilantro"], coriander: ["dhaniya"],
+  mirchi: ["chilli", "chili", "pepper"], chilli: ["mirchi"],
+  nimbu: ["lemon", "lime"], lemon: ["nimbu"],
+  adrak: ["ginger"], ginger: ["adrak"],
+  lehsun: ["garlic"], garlic: ["lehsun"],
+  gobhi: ["cauliflower", "cabbage"], cauliflower: ["gobhi"],
+  matar: ["peas"], peas: ["matar"],
+  kheera: ["cucumber"], cucumber: ["kheera"],
+  gajar: ["carrot"], carrot: ["gajar"],
+  baingan: ["brinjal", "eggplant"], brinjal: ["baingan"],
+  methi: ["fenugreek"], lauki: ["bottle gourd"], karela: ["bitter gourd"],
+};
+
 export default function Home() {
   const products = useProducts();
   const categories = useCategories();
@@ -33,7 +52,12 @@ export default function Home() {
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (products.data ?? []).filter((p) => !q || p.name.toLowerCase().includes(q) || (p.name_local ?? "").includes(q));
+    if (!q) return products.data ?? [];
+    const terms = [q, ...(SEARCH_SYNONYMS[q] ?? [])];
+    return (products.data ?? []).filter((p) => {
+      const hay = `${p.name} ${p.name_local ?? ""}`.toLowerCase();
+      return terms.some((t) => hay.includes(t));
+    });
   }, [products.data, search]);
 
   const nextSlot = slots.data?.find((x) => x.booked < x.capacity);

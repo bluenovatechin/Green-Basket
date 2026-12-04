@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { rpc, useLiveOrders } from "../../lib/api";
 import { supabase } from "../../lib/supabase";
 import { dayLabel, qty, rupees, todayIST } from "../../lib/format";
 import type { OrderStatus, Product } from "../../lib/types";
-import { Card, FullPageSpinner } from "../../components/ui";
+import { Button, Card, FullPageSpinner } from "../../components/ui";
 import { useAuth } from "../../auth/AuthProvider";
 import Icon, { type IconName } from "../../components/Icon";
 import { ADMIN_PATH } from "../../lib/base";
@@ -20,11 +20,30 @@ interface Summary {
   open_refunds?: number;
 }
 
+interface CodPending {
+  rider_id: string;
+  rider_name: string;
+  order_count: number;
+  cash_total: number;
+  upi_total: number;
+  total_due: number;
+  order_ids: string[];
+}
+
 export default function Dashboard() {
   const { profile } = useAuth();
+  const qc = useQueryClient();
   const isAdmin = useIsAdmin();
+  const canSettle = isAdmin || profile?.role === "dispatcher";
+  const [settlingId, setSettlingId] = useState<string | null>(null);
   const [date, setDate] = useState(todayIST());
-  useLiveOrders("", [["admin", "dashboard"], ["admin", "unassigned"]]);
+  useLiveOrders("", [["admin", "dashboard"], ["admin", "unassigned"], ["admin", "cod-pending"]]);
+
+  const codPending = useQuery({
+    queryKey: ["admin", "cod-pending"],
+    enabled: canSettle,
+    queryFn: () => rpc<CodPending[]>("rider_cod_pending", {}),
+  });
 
   const summary = useQuery({
     queryKey: ["admin", "dashboard", date],
@@ -122,6 +141,38 @@ export default function Dashboard() {
           ) : <p className="text-sm text-ink-muted">Nothing collected yet.</p>}
         </Card>}
       </div>
+
+      {canSettle && !!codPending.data?.length && (
+        <Card>
+          <h2 className="mb-1 font-semibold">Pending rider COD settlement</h2>
+          <p className="mb-3 text-xs text-ink-muted">Cash and UPI collected by riders that hasn't been handed over yet.</p>
+          <ul className="divide-y divide-line text-sm">
+            {codPending.data.map((r) => (
+              <li key={r.rider_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                <div>
+                  <div className="font-semibold">{r.rider_name} <span className="text-xs font-normal text-ink-muted">({r.order_count} orders)</span></div>
+                  <div className="text-xs text-ink-soft">Cash: {rupees(r.cash_total)} · UPI: {rupees(r.upi_total)} · Total: <b>{rupees(r.total_due)}</b></div>
+                </div>
+                <Button
+                  size="md"
+                  loading={settlingId === r.rider_id}
+                  onClick={async () => {
+                    setSettlingId(r.rider_id);
+                    try {
+                      await rpc("settle_rider_cod", { p_rider_id: r.rider_id, p_order_ids: r.order_ids, p_note: null });
+                      await qc.invalidateQueries({ queryKey: ["admin", "cod-pending"] });
+                    } finally {
+                      setSettlingId(null);
+                    }
+                  }}
+                >
+                  Mark settled
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {!!lowStock.data?.length && (
         <Card>

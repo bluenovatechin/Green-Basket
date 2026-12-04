@@ -49,7 +49,8 @@ function BottomTab({ to, icon, label, end }: { to: string; icon: IconName; label
 }
 
 export function useIsAdmin() {
-  return useAuth().profile?.role === "admin";
+  const role = useAuth().profile?.role;
+  return role === "admin" || role === "manager";
 }
 
 function Sidebar({ isAdmin }: { isAdmin: boolean }) {
@@ -101,7 +102,7 @@ export default function AdminLayout() {
           </button>
           <div className="flex min-w-0 items-center gap-2 lg:w-64 lg:px-6">
             <Logo to={`${ADMIN_PATH}`} />
-            <span className="hidden rounded-md bg-ink px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white sm:inline">{profile?.role === "packer" ? "Packer" : "Admin"}</span>
+            <span className="hidden rounded-md bg-ink px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white sm:inline">{profile?.role ?? "Staff"}</span>
           </div>
         </div>
         <div className="flex items-center gap-2">

@@ -1,10 +1,11 @@
+import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { rpc, useLiveOrders } from "../../lib/api";
 import { supabase } from "../../lib/supabase";
 import { dayLabel, rupees, time12, todayIST } from "../../lib/format";
 import type { Order, OrderStatus, Slot } from "../../lib/types";
-import { Card, Empty, FullPageSpinner, inputClass, StatusBadge } from "../../components/ui";
+import { Button, Card, Empty, FullPageSpinner, inputClass, StatusBadge } from "../../components/ui";
 import { ADMIN_PATH } from "../../lib/base";
 import { useIsAdmin } from "./AdminLayout";
 
@@ -23,7 +24,16 @@ const TABS: { key: string; label: string; statuses: OrderStatus[] }[] = [
 export default function AdminOrders() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const isAdmin = useIsAdmin();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkRider, setBulkRider] = useState("");
+  const [assigning, setAssigning] = useState(false);
+
+  const riders = useQuery({
+    queryKey: ["admin", "riders"],
+    queryFn: () => rpc<{ id: string; name: string }[]>("staff_riders", {}),
+  });
   const date = params.get("date") ?? todayIST();
   const tabKey = params.get("tab") ?? "new";
   const slotId = params.get("slot") ?? "";
@@ -113,40 +123,85 @@ export default function AdminOrders() {
       {orders.isLoading ? <FullPageSpinner /> : !orders.data?.length ? (
         <Card><Empty title={`No ${tab.label.toLowerCase()} orders`}>Nothing to do here for {dayLabel(date).toLowerCase()}.</Empty></Card>
       ) : (
-        <Card className="overflow-hidden p-0">
-          {/* phone: cards, desktop: table */}
-          <ul className="divide-y divide-line md:hidden">
-            {orders.data.map((o) => (
-              <li key={o.id}>
-                <Link to={`${ADMIN_PATH}/orders/${o.id}`} className="block p-4 active:bg-surface">
-                  <div className="flex items-center justify-between"><b>{o.order_number}</b><StatusBadge status={o.status} /></div>
-                  <div className="mt-1 text-sm">{o.address.full_name} · {o.address.line2 || o.address.line1}</div>
-                  <div className="mt-1 flex justify-between text-sm text-ink-soft">
-                    <span>{o.delivery_slots && `${time12(o.delivery_slots.start_time)}–${time12(o.delivery_slots.end_time)}`} · {o.payment_method === "cod" ? "COD" : "Paid online"}</span>
-                    {isAdmin && <b className="text-ink">{rupees(o.total)}</b>}
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <table className="hidden w-full text-left text-sm md:table">
-            <thead className="bg-surface text-xs uppercase tracking-wide text-ink-muted">
-              <tr><th className="p-3">Order</th><th className="p-3">Customer</th><th className="p-3">Slot</th><th className="p-3">Payment</th>{isAdmin && <th className="p-3 text-right">Total</th>}<th className="p-3">Status</th></tr>
-            </thead>
-            <tbody className="divide-y divide-line">
+        <div className="space-y-3">
+          {selected.length > 0 && (
+            <Card className="flex flex-wrap items-center justify-between gap-3 bg-brand-light/60 p-3">
+              <span className="text-sm font-semibold">{selected.length} order{selected.length > 1 ? "s" : ""} selected</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <select className={`${inputClass} w-auto py-1.5 text-sm`} value={bulkRider} onChange={(e) => setBulkRider(e.target.value)}>
+                  <option value="">Choose rider…</option>
+                  {riders.data?.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+                <Button
+                  size="md"
+                  disabled={!bulkRider}
+                  loading={assigning}
+                  onClick={async () => {
+                    setAssigning(true);
+                    try {
+                      await rpc("bulk_assign_rider", { p_order_ids: selected, p_rider_id: bulkRider });
+                      setSelected([]);
+                      await qc.invalidateQueries({ queryKey: ["admin", "orders"] });
+                    } finally {
+                      setAssigning(false);
+                    }
+                  }}
+                >
+                  Assign rider
+                </Button>
+                <Button size="md" variant="secondary" onClick={() => setSelected([])}>Clear</Button>
+              </div>
+            </Card>
+          )}
+          <Card className="overflow-hidden p-0">
+            {/* phone: cards, desktop: table */}
+            <ul className="divide-y divide-line md:hidden">
               {orders.data.map((o) => (
-                <tr key={o.id} className="cursor-pointer hover:bg-brand-light/40" onClick={() => navigate(`${ADMIN_PATH}/orders/${o.id}`)}>
-                  <td className="p-3 font-semibold text-brand">{o.order_number}</td>
-                  <td className="p-3">{o.address.full_name}<div className="text-xs text-ink-muted">{o.address.line2 || o.address.line1} · {o.address.pincode}</div></td>
-                  <td className="whitespace-nowrap p-3">{o.delivery_slots && `${time12(o.delivery_slots.start_time)}–${time12(o.delivery_slots.end_time)}`}</td>
-                  <td className="p-3">{o.payment_method === "cod" ? "Cash/UPI on delivery" : "Online"}{isAdmin && o.payment_status === "paid" && <span className="ml-1 text-brand">✓</span>}</td>
-                  {isAdmin && <td className="p-3 text-right font-semibold">{rupees(o.total)}</td>}
-                  <td className="p-3"><StatusBadge status={o.status} />{!o.rider_id && o.status === "packed" && <div className="mt-0.5 text-xs font-medium text-amber-700">Assign rider</div>}</td>
-                </tr>
+                <li key={o.id}>
+                  <Link to={`${ADMIN_PATH}/orders/${o.id}`} className="block p-4 active:bg-surface">
+                    <div className="flex items-center justify-between"><b>{o.order_number}</b><StatusBadge status={o.status} /></div>
+                    <div className="mt-1 text-sm">{o.address.full_name} · {o.address.line2 || o.address.line1}</div>
+                    <div className="mt-1 flex justify-between text-sm text-ink-soft">
+                      <span>{o.delivery_slots && `${time12(o.delivery_slots.start_time)}–${time12(o.delivery_slots.end_time)}`} · {o.payment_method === "cod" ? "COD" : "Paid online"}</span>
+                      {isAdmin && <b className="text-ink">{rupees(o.total)}</b>}
+                    </div>
+                  </Link>
+                </li>
               ))}
-            </tbody>
-          </table>
-        </Card>
+            </ul>
+            <table className="hidden w-full text-left text-sm md:table">
+              <thead className="bg-surface text-xs uppercase tracking-wide text-ink-muted">
+                <tr><th className="w-8 p-3"></th><th className="p-3">Order</th><th className="p-3">Customer</th><th className="p-3">Slot</th><th className="p-3">Payment</th>{isAdmin && <th className="p-3 text-right">Total</th>}<th className="p-3">Status</th></tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {orders.data.map((o) => {
+                  const canAssign = ["placed", "confirmed", "packed"].includes(o.status);
+                  const checked = selected.includes(o.id);
+                  return (
+                    <tr key={o.id} className="cursor-pointer hover:bg-brand-light/40" onClick={() => navigate(`${ADMIN_PATH}/orders/${o.id}`)}>
+                      <td className="p-3" onClick={(e) => e.stopPropagation()}>
+                        {canAssign && (
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            aria-label={`Select ${o.order_number}`}
+                            onChange={(e) => setSelected((prev) => e.target.checked ? [...prev, o.id] : prev.filter((x) => x !== o.id))}
+                          />
+                        )}
+                      </td>
+                      <td className="p-3 font-semibold text-brand">{o.order_number}</td>
+                      <td className="p-3">{o.address.full_name}<div className="text-xs text-ink-muted">{o.address.line2 || o.address.line1} · {o.address.pincode}</div></td>
+                      <td className="whitespace-nowrap p-3">{o.delivery_slots && `${time12(o.delivery_slots.start_time)}–${time12(o.delivery_slots.end_time)}`}</td>
+                      <td className="p-3">{o.payment_method === "cod" ? "Cash/UPI on delivery" : "Online"}{isAdmin && o.payment_status === "paid" && <span className="ml-1 text-brand">✓</span>}</td>
+                      {isAdmin && <td className="p-3 text-right font-semibold">{rupees(o.total)}</td>}
+                      <td className="p-3"><StatusBadge status={o.status} />{!o.rider_id && o.status === "packed" && <div className="mt-0.5 text-xs font-medium text-amber-700">Assign rider</div>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </Card>
+        </div>
       )}
     </div>
   );

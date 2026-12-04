@@ -17,6 +17,9 @@ export default function RiderOrder() {
   const done = useRiderOrders("done");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [pin, setPin] = useState("");
+  const [failOpen, setFailOpen] = useState(false);
+  const [failReason, setFailReason] = useState("Customer unavailable");
 
   const o = active.data?.find((x) => x.id === id) ?? done.data?.find((x) => x.id === id);
   const back = (
@@ -99,6 +102,59 @@ export default function RiderOrder() {
         </Card>
 
         <ErrorText>{error}</ErrorText>
+
+        {o.status === "out_for_delivery" && (
+          <Card className="space-y-3">
+            <div>
+              <label htmlFor="delivery-pin" className="block text-sm font-semibold">Customer delivery PIN (optional)</label>
+              <input
+                id="delivery-pin"
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                placeholder="4-digit PIN from customer email"
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                className="mt-1.5 w-full rounded-md border border-line bg-surface px-3 py-2 text-sm tracking-widest focus:border-brand focus:bg-paper focus:outline-none"
+              />
+            </div>
+
+            {!failOpen ? (
+              <button
+                type="button"
+                onClick={() => setFailOpen(true)}
+                className="text-xs font-semibold text-red-700 underline underline-offset-2"
+              >
+                Couldn't deliver? Return order to store
+              </button>
+            ) : (
+              <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3">
+                <div className="text-xs font-semibold text-red-900">Reason for returning to store</div>
+                <select
+                  value={failReason}
+                  onChange={(e) => setFailReason(e.target.value)}
+                  className="w-full rounded-md border border-red-200 bg-white px-2.5 py-2 text-sm"
+                >
+                  <option value="Customer unavailable">Customer unavailable</option>
+                  <option value="Wrong or incomplete address">Wrong or incomplete address</option>
+                  <option value="Customer refused COD">Customer refused COD</option>
+                  <option value="Customer asked to reschedule">Customer asked to reschedule</option>
+                </select>
+                <div className="flex gap-2">
+                  <Button
+                    size="md"
+                    variant="danger"
+                    loading={busy === "fail"}
+                    onClick={() => act("fail", () => rpc("set_order_status", { p_order_id: o.id, p_status: "packed", p_note: failReason }), () => navigate("/rider"))}
+                  >
+                    Confirm return
+                  </Button>
+                  <Button size="md" variant="secondary" onClick={() => setFailOpen(false)}>Cancel</Button>
+                </div>
+              </div>
+            )}
+          </Card>
+        )}
       </div>
 
       {/* main action stays at the bottom of the screen, above the tabs */}
@@ -112,11 +168,11 @@ export default function RiderOrder() {
             )}
             {o.status === "out_for_delivery" && (collect ? (
               <div className="grid grid-cols-2 gap-2">
-                <Button size="lg" loading={busy === "cash"} onClick={() => act("cash", () => rpc("complete_delivery", { p_order_id: o.id, p_collected_via: "cash" }), () => navigate("/rider"))}>Got cash</Button>
-                <Button size="lg" variant="dark" loading={busy === "upi"} onClick={() => act("upi", () => rpc("complete_delivery", { p_order_id: o.id, p_collected_via: "upi_qr" }), () => navigate("/rider"))}>Got UPI</Button>
+                <Button size="lg" loading={busy === "cash"} onClick={() => act("cash", () => rpc("complete_delivery", { p_order_id: o.id, p_collected_via: "cash", p_pin: pin.trim() || null }), () => navigate("/rider"))}>Got cash</Button>
+                <Button size="lg" variant="dark" loading={busy === "upi"} onClick={() => act("upi", () => rpc("complete_delivery", { p_order_id: o.id, p_collected_via: "upi_qr", p_pin: pin.trim() || null }), () => navigate("/rider"))}>Got UPI</Button>
               </div>
             ) : (
-              <Button size="lg" className="w-full" loading={busy === "done"} onClick={() => act("done", () => rpc("complete_delivery", { p_order_id: o.id, p_collected_via: null }), () => navigate("/rider"))}>
+              <Button size="lg" className="w-full" loading={busy === "done"} onClick={() => act("done", () => rpc("complete_delivery", { p_order_id: o.id, p_collected_via: null, p_pin: pin.trim() || null }), () => navigate("/rider"))}>
                 <Icon name="check" size={18} /> Mark delivered
               </Button>
             ))}

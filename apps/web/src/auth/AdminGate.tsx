@@ -19,7 +19,8 @@ export function signInMethod(session: Session | null): string | null {
   }
 }
 
-export const isStaffAdmin = (role?: string | null) => role === "admin" || role === "packer";
+export const isStaffAdmin = (role?: string | null) =>
+  role === "admin" || role === "manager" || role === "dispatcher" || role === "packer";
 
 /**
  * Guards the admin panel:

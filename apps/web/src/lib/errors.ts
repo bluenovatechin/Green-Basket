@@ -25,6 +25,7 @@ const MESSAGES: Record<string, string> = {
   RIDER_NOT_ASSIGNED: "Assign a rider first.",
   INVALID_RIDER: "That person is not a rider.",
   COLLECTION_METHOD_REQUIRED: "Choose how the payment was collected.",
+  INVALID_DELIVERY_PIN: "That 4-digit delivery PIN doesn't match.",
   STOCK_NEGATIVE: "Stock can't go below zero.",
   USER_NOT_FOUND: "No user with that email",
   CANNOT_DEMOTE_SELF: "You can't change your own access.",

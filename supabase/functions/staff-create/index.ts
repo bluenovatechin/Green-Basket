@@ -11,7 +11,7 @@
 import { adminDb, requireUser } from "../_shared/db.ts";
 import { handleError, HttpError, json, preflight } from "../_shared/http.ts";
 
-const STAFF_ROLES = ["admin", "packer", "rider"] as const;
+const STAFF_ROLES = ["admin", "manager", "dispatcher", "packer", "rider"] as const;
 type StaffRole = (typeof STAFF_ROLES)[number];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -23,7 +23,7 @@ function checkPassword(pw: unknown): string {
 }
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return preflight();
+  if (req.method === "OPTIONS") return preflight(req);
   try {
     const { user: me, role } = await requireUser(req);
     if (role !== "admin") throw new HttpError(403, "FORBIDDEN");
@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
         if (fullName) patch.full_name = fullName;
         const { error } = await db.from("profiles").update(patch).eq("id", existing.id);
         if (error) throw error;
-        return json({ status: "role_updated" });
+        return json({ status: "role_updated" }, 200, req);
       }
 
       const password = checkPassword(body.password);
@@ -62,7 +62,7 @@ Deno.serve(async (req) => {
       // the handle_new_user trigger has created the profile; now give the role
       const { error: roleErr } = await db.from("profiles").update({ role: newRole }).eq("id", data.user.id);
       if (roleErr) throw roleErr;
-      return json({ status: "created" });
+      return json({ status: "created" }, 200, req);
     }
 
     if (body.action === "set_password") {
@@ -73,11 +73,23 @@ Deno.serve(async (req) => {
       if (!STAFF_ROLES.includes(target.role)) throw new HttpError(403, "FORBIDDEN"); // never touch customers
       const { error } = await db.auth.admin.updateUserById(userId, { password });
       if (error) throw error;
-      return json({ status: "password_set" });
+      return json({ status: "password_set" }, 200, req);
+    }
+
+    if (body.action === "set_blocked") {
+      const userId = String(body.user_id ?? "");
+      const blocked = Boolean(body.blocked);
+      if (userId === me.id) throw new HttpError(400, "CANNOT_DEMOTE_SELF");
+      const { error } = await db.from("profiles").update({ is_blocked: blocked }).eq("id", userId);
+      if (error) throw error;
+      if (blocked) {
+        await db.auth.admin.signOut(userId, "global").catch(() => {});
+      }
+      return json({ status: blocked ? "blocked" : "unblocked" }, 200, req);
     }
 
     throw new HttpError(400, "INVALID_REQUEST");
   } catch (e) {
-    return handleError(e);
+    return handleError(e, req);
   }
 });
