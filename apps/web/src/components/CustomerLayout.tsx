@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { isStaffAdmin } from "../auth/AdminGate";
 import { useCart } from "../state/cart";
 import { useCategories, useSettings } from "../lib/api";
 import { rupees } from "../lib/format";
@@ -77,7 +78,7 @@ export function AccountMenu({ area = "shop" }: { area?: "shop" | "admin" }) {
           <div className="px-3 pb-3 pt-2">
             <div className="truncate text-sm font-semibold">{name}</div>
             <div className="truncate text-xs text-ink-muted">{profile?.email}</div>
-            {area === "admin" && profile && profile.role !== "customer" && (
+            {profile && profile.role !== "customer" && (
               <span className="mt-2 inline-block rounded bg-brand-light px-2 py-0.5 text-[11px] font-semibold capitalize text-brand">{profile.role}</span>
             )}
           </div>
@@ -91,7 +92,12 @@ export function AccountMenu({ area = "shop" }: { area?: "shop" | "admin" }) {
               </>
             ) : (
               <>
-                {profile?.role === "rider" && <MenuLink to="/rider" icon="bike" label="Rider screen" cls={item} />}
+                {isStaffAdmin(profile?.role) && (
+                  <a role="menuitem" href={`${BASE}${ADMIN_PATH.slice(1)}`} target="_blank" rel="noreferrer" className={item}>
+                    <Icon name="shield" size={18} />{profile?.role === "admin" ? "Admin console ↗" : "Staff console ↗"}
+                  </a>
+                )}
+                {(profile?.role === "rider" || profile?.role === "admin") && <MenuLink to="/rider" icon="bike" label="Rider screen" cls={item} />}
                 <MenuLink to="/" icon="store" label="Shop" cls={item} />
                 <MenuLink to="/orders" icon="package" label="My orders" cls={item} />
                 <MenuLink to="/account" icon="user" label="Account & addresses" cls={item} />

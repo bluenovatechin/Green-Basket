@@ -60,7 +60,6 @@ export default function App() {
           <Route index element={<Home />} />
           <Route path="cart" element={<Cart />} />
           <Route path="login" element={<Login />} />
-          <Route path="reset-password" element={<ResetPassword />} />
           <Route path="checkout" element={<RequireAuth><Checkout /></RequireAuth>} />
           <Route path="orders" element={<RequireAuth><Orders /></RequireAuth>} />
           <Route path="orders/:id" element={<RequireAuth><OrderDetail /></RequireAuth>} />
@@ -72,6 +71,9 @@ export default function App() {
           {/* unknown addresses get the branded 404 inside the normal header and footer */}
           <Route path="*" element={<NotFound />} />
         </Route>
+
+        {/* Dedicated full-screen password reset (standard auth flow without storefront nav distractions) */}
+        <Route path="reset-password" element={<ResetPassword />} />
 
         {/* Admin panel lives at a private address (ADMIN_PATH, e.g. /gb-console), with its own password-only login.
             The old /admin address is just "Page not found". */}
