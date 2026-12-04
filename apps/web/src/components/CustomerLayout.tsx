@@ -161,6 +161,7 @@ export default function CustomerLayout() {
       </header>
 
       <main id="main" tabIndex={-1} className="mx-auto min-h-[calc(100svh-4rem)] w-full max-w-page flex-1 px-4 py-5 outline-none sm:px-6 sm:py-8">
+        <AuthErrorBanner />
         <Suspense fallback={<FullPageSpinner />}>
           <Outlet />
         </Suspense>
@@ -198,6 +199,28 @@ export default function CustomerLayout() {
       )}
 
       <CookieBanner />
+    </div>
+  );
+}
+
+function AuthErrorBanner() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const q = new URLSearchParams(location.search);
+  const h = new URLSearchParams(location.hash.replace(/^#/, ""));
+  const code = q.get("error_code") || h.get("error_code") || q.get("error") || h.get("error");
+  if (!code) return null;
+  const desc = q.get("error_description") || h.get("error_description");
+  const msg = code === "otp_expired"
+    ? "That email link has expired or was already opened. Please request a new link."
+    : (desc || "Sign-in link could not be verified. Please try again.");
+  return (
+    <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+      <span>{msg}</span>
+      <div className="flex items-center gap-3">
+        <Link to="/login" className="font-semibold underline underline-offset-2">Go to log in</Link>
+        <button type="button" onClick={() => navigate(location.pathname, { replace: true })} className="text-xs font-semibold text-red-700 hover:underline">Dismiss</button>
+      </div>
     </div>
   );
 }
